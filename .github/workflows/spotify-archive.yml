@@ -1,0 +1,71 @@
+name: SpotVault Audio Sync & ZIP Release
+
+on:
+  push:
+    branches:
+      - "main"
+    paths:
+      - "tracks.json"
+      - ".github/workflows/spotify-archive.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-audio-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for yt-dlp extractor runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg and audio dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python3 -m pip install --upgrade pip "yt-dlp[default]" mutagen requests
+
+      - name: Download full-length tracks and build ZIP archive
+        run: |
+          python3 scripts/fetch_and_zip.py
+
+      - name: Commit uploaded MP3 tracks to repository
+        run: |
+          git config user.name "SpotVault Archiver"
+          git config user.email "actions@users.noreply.github.com"
+          git config http.postBuffer 524288000
+          git add tracks/ sync-report.json
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: upload de faixas completas do Spotify com capas individuais"
+            git push origin "main"
+          fi
+
+      - name: Publish official GitHub Release with ZIP archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 "archive/spotvault-velvet-echo-bef0e91b.zip" --clobber
+          else
+            gh release create v1.0.0 "archive/spotvault-velvet-echo-bef0e91b.zip" \
+              --title "dog-Guitar — Pacote Completo ZIP" \
+              --notes "Arquivo ZIP oficial com todas as faixas completas e capas individuais extraídas do Spotify (https://open.spotify.com/playlist/1G5aUBEmcrMUUyte2Vxgf5)."
+          fi
+
+      - name: Upload workflow ZIP backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotvault-velvet-echo-bef0e91b-zip
+          path: archive/spotvault-velvet-echo-bef0e91b.zip
+          retention-days: 30
